@@ -1,0 +1,38 @@
+[
+    {
+        "description": "Billing/Account access issue - Cannot login",
+        "request": {
+            "text": "Cannot login to my account after password reset. The login button just refreshes the page with no error message."
+        },
+        "expected_category": "account access"
+    },
+    {
+        "description": "Technical - Payment gateway error",
+        "request": {
+            "text": "Payment gateway integration returning timeout errors. Customers are unable to complete purchases."
+        },
+        "expected_category": "payment"
+    },
+    {
+        "description": "Technical - Scanner hardware issue",
+        "request": {
+            "text": "Barcode scanner not recognizing product codes at checkout. Items cannot be scanned."
+        },
+        "expected_category": "scanner"
+    },
+    {
+        "description": "Technical - Report generation failure",
+        "request": {
+            "text": "Report generation fails for date range greater than 30 days. Analytics dashboard shows incomplete data."
+        },
+        "expected_category": "report"
+    },
+    {
+        "description": "Security - Authentication SMS issue",
+        "request": {
+            "subject": "Auth issues",
+            "description": "Two-factor authentication codes not receiving via SMS. Users report not getting verification codes."
+        },
+        "expected_category": "authentication"
+    }
+]

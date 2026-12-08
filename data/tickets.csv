@@ -1,0 +1,26 @@
+ticket_id,customer_name,product,issue_text,priority,category,status,created_at
+1,John Smith,Accounting Portal,"Cannot login to portal after password reset",high,account access,open,2026-11-28 09:15:22
+2,Sarah Johnson,CRM Mobile,"App crashes when opening customer record on iOS 17",high,crash,open,2026-11-28 10:30:45
+3,Michael Chen,HR Portal,"Bulk employee import failed with validation errors",medium,data import,resolved,2026-11-28 11:45:10
+4,Emily Rodriguez,Accounting Portal,"Payment gateway integration returning timeout errors",critical,payment,open,2026-11-28 12:00:00
+5,David Kim,Inventory Management,"Barcode scanner not recognizing product codes",low,scanner,open,2026-11-28 13:22:33
+6,Anna Williams,E-commerce Platform,"Customer checkout stuck at payment page",high,checkout,open,2026-11-28 14:15:44
+7,James Brown,Analytics Dashboard,"Report generation fails for date range > 30 days",medium,report,resolved,2026-11-28 15:30:55
+8,Lisa Anderson,CRM Web,"Duplicate customer entries appearing after sync",low,data integrity,open,2026-11-28 16:45:11
+9,Thomas Garcia,Security Service,"Two-factor authentication codes not receiving via SMS",high,authentication,open,2026-11-28 17:00:22
+10,Maria Martinez,Cloud Backup,"Scheduled backups failing for enterprise accounts",critical,data loss,open,2026-11-28 18:15:33
+11,Robert Wilson,Accounting Portal,"Export to Excel button unresponsive",medium,export,open,2026-11-28 19:30:44
+12,Jennifer Lee,Mobile App,"Push notifications not delivering to Android 14",high,mobile,open,2026-11-28 20:45:55
+13,Daniel Thompson,Social Media Manager,"Image upload fails with file size > 5MB",low,upload,resolved,2026-11-28 21:00:06
+14,Sophia Patel,Email Marketing,"Campaign statistics not updating in real-time",medium,analytics,open,2026-11-29 08:00:11
+15,Matthew Clark,ERP Integration,"Sync errors between ERP and local database",critical,data sync,open,2026-11-29 09:15:22
+16,Amanda Young,Support Portal,"Forgot password email not sending",high,account access,open,2026-11-29 10:30:33
+17,Christopher Baker,Inventory Management,"Stock level updates delayed by 2 hours",medium,performance,resolved,2026-11-29 11:45:44
+18,Olivia Miller,Tax Compliance,"GST report calculation incorrect for FY 2026",high,reporting,open,2026-11-29 12:00:55
+19,Andrew Davis,CRM Mobile,"Contact merge creating duplicate entries",low,data integrity,open,2026-11-29 13:22:06
+20,Emily Turner,Accounting Portal,"Invoice PDF generation failing for templates",medium,printing,resolved,2026-11-29 14:15:17
+21,Michael Lee,Human Resources,"Employee self-service profile update rejected",low,self-service,open,2026-11-29 15:30:28
+22,Sarah Davis,Cloud Storage,"File sharing links expiring prematurely",medium,security,open,2026-11-29 16:45:39
+23,David Martinez,E-commerce Platform,"Coupon code validation not accepting alphanumeric",high,discounts,open,2026-11-29 17:00:50
+24,Jennifer White,Analytics Dashboard,"Dashboard widgets loading slowly",low,performance,resolved,2026-11-29 18:15:01
+25,Ryan Clark,Security Service,"Login attempts blocked incorrectly for valid users",high,security,open,2026-11-29 19:30:12

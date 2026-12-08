@@ -1,0 +1,31 @@
+ticket_id,subject,description,priority,channel,category,model_text,text_length,word_count,has_urgent_words
+1,Login issue,Cannot access my account after password reset,high,web,account access,login issue cannot access my account after password reset,57,9,True
+2,App crash,Mobile app crashes immediately on launch,high,mobile,crash,app crash mobile app crashes immediately on launch,50,8,False
+3,Data import error,Bulk employee import failed with validation errors,medium,portal,data import,data import error bulk employee import failed with validation errors,68,10,True
+4,Payment timeout,Payment gateway returning timeout errors,critical,web,payment,payment timeout payment gateway returning timeout errors,56,7,True
+5,Scanner problem,Barcode scanner not recognizing product codes,low,mobile,scanner,scanner problem barcode scanner not recognizing product codes,61,8,False
+6,Checkout stuck,Customer checkout stuck at payment page,high,web,checkout,checkout stuck customer checkout stuck at payment page,54,8,False
+7,Report failure,Report generation fails for date range greater than 30 days,medium,web,report,report failure report generation fails for date range greater than 30 days,74,12,False
+8,Duplicate entries,Duplicate customer entries appearing after sync,low,web,data integrity,duplicate entries duplicate customer entries appearing after sync,65,8,False
+9,Auth issues,Two-factor authentication codes not receiving via SMS,high,mobile,authentication,auth issues twofactor authentication codes not receiving via sms,64,9,True
+10,Backup failure,Scheduled backups failing for enterprise accounts,critical,portal,data loss,backup failure scheduled backups failing for enterprise accounts,64,8,False
+11,Export broken,Export to Excel button unresponsive,medium,web,export,export broken export to excel button unresponsive,49,7,False
+12,Push notifications,Push notifications not delivering to Android 14,high,mobile,mobile,push notifications push notifications not delivering to android 14,66,9,False
+13,Image upload,Image upload fails with file size greater than 5MB,low,web,upload,image upload image upload fails with file size greater than 5mb,63,11,False
+14,Analytics delay,Campaign statistics not updating in real-time,medium,web,analytics,analytics delay campaign statistics not updating in realtime,60,8,False
+15,Sync errors,Sync errors between ERP and local database,critical,portal,data sync,sync errors sync errors between erp and local database,54,9,True
+16,Password reset,Forgot password email not sending,high,web,account access,password reset forgot password email not sending,48,7,False
+17,Stock update,Stock level updates delayed by 2 hours,medium,portal,performance,stock update stock level updates delayed by 2 hours,51,9,False
+18,GST report, GST report calculation incorrect for FY 2026,high,web,reporting,gst report gst report calculation incorrect for fy 2026,55,9,False
+19,Contact merge,Contact merge creating duplicate entries,low,mobile,data integrity,contact merge contact merge creating duplicate entries,54,7,False
+20,PDF generation,Invoice PDF generation failing for templates,medium,web,printing,pdf generation invoice pdf generation failing for templates,59,8,False
+21,Profile update,Employee self-service profile update rejected,low,portal,self-service,profile update employee selfservice profile update rejected,59,7,False
+22,File sharing,File sharing links expiring prematurely,medium,web,security,file sharing file sharing links expiring prematurely,52,7,False
+23,Coupon validation,Coupon code validation not accepting alphanumeric codes,high,web,discounts,coupon validation coupon code validation not accepting alphanumeric codes,73,9,False
+24,Widget loading,Dashboard widgets loading slowly,low,web,performance,widget loading dashboard widgets loading slowly,47,6,False
+25,Login blocked,Login attempts blocked incorrectly for valid users,high,web,security,login blocked login attempts blocked incorrectly for valid users,64,9,False
+26,Database error,Database connection error during peak hours,critical,web,infrastructure,database error database connection error during peak hours,58,8,True
+27,API timeout,API requests timing out with internal server error,high,web,integration,api timeout api requests timing out with internal server error,62,10,True
+28,Email delivery,Email delivery to customers delayed by several hours,medium,email,delivery,email delivery email delivery to customers delayed by several hours,67,10,False
+29,Search slow,Product search returning incomplete results,medium,web,search,search slow product search returning incomplete results,55,7,False
+30,Cache issue,Cache invalidation causing stale data on dashboard,low,web,performance,cache issue cache invalidation causing stale data on dashboard,62,9,True

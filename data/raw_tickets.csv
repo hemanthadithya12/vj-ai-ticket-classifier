@@ -1,0 +1,31 @@
+ticket_id,subject,description,priority,channel,category
+1,Login issue,Cannot access my account after password reset,high,web,account access
+2,App crash,Mobile app crashes immediately on launch,high,mobile,crash
+3,Data import error,Bulk employee import failed with validation errors,medium,portal,data import
+4,Payment timeout,Payment gateway returning timeout errors,critical,web,payment
+5,Scanner problem,Barcode scanner not recognizing product codes,low,mobile,scanner
+6,Checkout stuck,Customer checkout stuck at payment page,high,web,checkout
+7,Report failure,Report generation fails for date range greater than 30 days,medium,web,report
+8,Duplicate entries,Duplicate customer entries appearing after sync,low,web,data integrity
+9,Auth issues,Two-factor authentication codes not receiving via SMS,high,mobile,authentication
+10,Backup failure,Scheduled backups failing for enterprise accounts,critical,portal,data loss
+11,Export broken,Export to Excel button unresponsive,medium,web,export
+12,Push notifications,Push notifications not delivering to Android 14,high,mobile,mobile
+13,Image upload,Image upload fails with file size greater than 5MB,low,web,upload
+14,Analytics delay,Campaign statistics not updating in real-time,medium,web,analytics
+15,Sync errors,Sync errors between ERP and local database,critical,portal,data sync
+16,Password reset,Forgot password email not sending,high,web,account access
+17,Stock update,Stock level updates delayed by 2 hours,medium,portal,performance
+18,GST report, GST report calculation incorrect for FY 2026,high,web,reporting
+19,Contact merge,Contact merge creating duplicate entries,low,mobile,data integrity
+20,PDF generation,Invoice PDF generation failing for templates,medium,web,printing
+21,Profile update,Employee self-service profile update rejected,low,portal,self-service
+22,File sharing,File sharing links expiring prematurely,medium,web,security
+23,Coupon validation,Coupon code validation not accepting alphanumeric codes,high,web,discounts
+24,Widget loading,Dashboard widgets loading slowly,low,web,performance
+25,Login blocked,Login attempts blocked incorrectly for valid users,high,web,security
+26,Database error,Database connection error during peak hours,critical,web,infrastructure
+27,API timeout,API requests timing out with internal server error,high,web,integration
+28,Email delivery,Email delivery to customers delayed by several hours,medium,email,delivery
+29,Search slow,Product search returning incomplete results,medium,web,search
+30,Cache issue,Cache invalidation causing stale data on dashboard,low,web,performance
