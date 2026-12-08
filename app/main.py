@@ -30,7 +30,7 @@ except ImportError:
 
 # Pydantic models for request and response
 class TicketInput(BaseModel):
-    text: str = Field("", description="Raw ticket text or subject/description combined", example="Cannot login to my account after password reset")
+    text: str = Field("", description="Raw ticket text or subject/description combined", json_schema_extra={"example": "Cannot login to my account after password reset"})
     subject: Optional[str] = Field(None, description="Optional ticket subject")
     description: Optional[str] = Field(None, description="Optional ticket description")
 

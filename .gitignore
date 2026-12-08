@@ -1,0 +1,41 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Pytest
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Virtual environment
+.venv/
+venv/
+env/
+
+# Backup files
+*.backup
+*.bak
+*.day3-backup
+*.route-backup
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Model artifacts (optional - uncomment to exclude)
+# artifacts/trained_model.pkl
+# artifacts/vectorizer.pkl
+# artifacts/feedback.db
+
+# Data (optional - uncomment to exclude)
+# data/*.csv
+
+# Logs
+*.log
