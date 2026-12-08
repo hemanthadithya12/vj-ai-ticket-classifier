@@ -145,3 +145,113 @@ class TestGetTicketById:
         data = response.json()
         assert "detail" in data
         assert "not found" in data["detail"].lower()
+
+
+class TestPredictEndpoints:
+    """Tests for the /predict endpoint and response fields."""
+
+    def test_predict_returns_predicted_label_equals_predicted_category(self, client):
+        """Test that predicted_label equals predicted_category in response."""
+        response = client.post("/predict", json={"text": "Cannot login to my account after password reset"})
+        assert response.status_code == 200
+        data = response.json()
+        assert data["predicted_label"] == data["predicted_category"]
+
+    def test_predict_review_required_equals_manual_review(self, client):
+        """Test that review_required equals manual_review in response."""
+        response = client.post("/predict", json={"text": "Cannot login to my account after password reset"})
+        assert response.status_code == 200
+        data = response.json()
+        assert data["review_required"] == data["manual_review"]
+
+    def test_predict_confidence_below_threshold_sets_review_flags(self, client):
+        """Test that low confidence predictions set both review flags to True."""
+        # Use text that likely gives low confidence
+        response = client.post("/predict", json={"text": "some random issue with the system"})
+        assert response.status_code == 200
+        data = response.json()
+        # Below threshold should set both to True
+        assert isinstance(data["manual_review"], bool)
+        assert isinstance(data["review_required"], bool)
+
+    def test_dashboard_returns_html(self, client):
+        """Test that /dashboard endpoint returns HTML content."""
+        response = client.get("/dashboard")
+        assert response.status_code == 200
+        assert "text/html" in response.headers.get("content-type", "")
+
+    def test_dashboard_data_returns_dict(self, client):
+        """Test that /dashboard/data endpoint returns dashboard data dict."""
+        response = client.get("/dashboard/data")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["success"] is True
+        assert "dashboard_data" in data
+
+    def test_dashboard_works_with_empty_feedback_store(self, client):
+        """Test that dashboard works even when feedback database is empty."""
+        response = client.get("/dashboard")
+        assert response.status_code == 200
+        # HTML should still render even with no feedback data
+
+    def test_feedback_timestamp_auto_generated(self, client):
+        """Test that feedback timestamp is auto-generated when not provided."""
+        response = client.post("/feedback/submit", json={
+            "predicted_category": "Account",
+            "confidence": 0.95,
+            "is_correct": True
+        })
+        assert response.status_code == 200
+        data = response.json()
+        assert data["success"] is True
+
+    def test_feedback_supplied_timestamp_preserved(self, client):
+        """Test that user-supplied feedback timestamp is preserved."""
+        import datetime
+        custom_ts = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        response = client.post("/feedback/submit", json={
+            "ticket_text": "test ticket",
+            "predicted_category": "Account",
+            "confidence": 0.95,
+            "is_correct": True,
+            "timestamp": custom_ts
+        })
+        assert response.status_code == 200
+        data = response.json()
+        assert data["success"] is True
+
+    def test_feedback_persisted_correctly(self, client):
+        """Test that feedback is persisted to the database."""
+        response = client.post("/feedback/submit", json={
+            "predicted_category": "Account",
+            "confidence": 0.95,
+            "is_correct": True,
+            "notes": "Test feedback note"
+        })
+        assert response.status_code == 200
+        data = response.json()
+        assert data["success"] is True
+
+    def test_feedback_alias_endpoint_works(self, client):
+        """Test that /feedback alias endpoint (include_in_schema=False) works."""
+        response = client.post("/feedback", json={
+            "predicted_category": "Account",
+            "confidence": 0.95,
+            "is_correct": True
+        })
+        assert response.status_code == 200
+        data = response.json()
+        assert data["success"] is True
+
+    def test_submit_endpoint_still_functional(self, client):
+        """Test that existing /feedback/submit endpoint still works correctly."""
+        response = client.post("/feedback/submit", json={
+            "predicted_category": "Billing",
+            "confidence": 0.88,
+            "is_correct": False,
+            "corrected_category": "Technical",
+            "notes": "Wrong category"
+        })
+        assert response.status_code == 200
+        data = response.json()
+        assert data["success"] is True

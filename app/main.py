@@ -4,12 +4,14 @@ Day 3: ML Model Training and Prediction Endpoint
 """
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from typing import Optional, Dict, Any, List
 import pandas as pd
 from pathlib import Path
 import uvicorn
 import logging
+from datetime import datetime
 
 logging.basicConfig(level=logging.INFO)
 
@@ -40,11 +42,14 @@ class TicketInput(BaseModel):
 class PredictionResponse(BaseModel):
     success: bool
     predicted_category: str
+    predicted_label: str = Field(alias="predicted_label", description="Alias for predicted_category")
     confidence: float
     probabilities: Dict[str, float]
     input_text: str
+    manual_review: bool = False
+    review_required: bool = Field(alias="review_required", description="Alias for manual_review; True when confidence < 0.60")
 
-    model_config = {"protected_namespaces": ()}
+    model_config = {"protected_namespaces": (), "populate_by_name": True}
 
 
 class ErrorResponse(BaseModel):
@@ -211,14 +216,17 @@ def predict_ticket(ticket: TicketInput):
 
     try:
         # Run prediction
-        category, confidence, probabilities = predict_ticket_category(text_to_classify)
+        category, confidence, probabilities, manual_review = predict_ticket_category(text_to_classify)
 
         return PredictionResponse(
             success=True,
             predicted_category=category,
+            predicted_label=category,
             confidence=confidence,
             probabilities=probabilities,
-            input_text=text_to_classify
+            input_text=text_to_classify,
+            manual_review=manual_review,
+            review_required=manual_review
         )
 
     except FileNotFoundError as e:
@@ -467,7 +475,7 @@ class FeedbackInput(BaseModel):
 
 class FeedbackSubmission(BaseModel):
     """Pydantic model for feedback submission."""
-    ticket_text: Optional[str] = Field(None, description="Original ticket text")
+    ticket_text: Optional[str] = Field("", description="Original ticket text")
     predicted_category: str = Field(..., description="Predicted category")
     confidence: Optional[float] = Field(None, description="Prediction confidence score")
     is_correct: Optional[bool] = Field(None, description="Whether prediction was correct")
@@ -475,6 +483,7 @@ class FeedbackSubmission(BaseModel):
     notes: Optional[str] = Field(None, description="Additional notes from user")
     session_id: Optional[str] = Field(None, description="Session identifier")
     user_id: Optional[str] = Field(None, description="User identifier")
+    timestamp: Optional[str] = Field(None, description="ISO 8601 UTC timestamp; auto-generated if not provided")
 
 
 @app.post("/feedback/submit", response_model=Dict)
@@ -485,19 +494,33 @@ def submit_feedback_endpoint(feedback: FeedbackSubmission):
     - Allows users to report if a prediction was correct or incorrect
     - Stores the corrected category if incorrect
     - Enables continuous model improvement
+    - Auto-generates ISO 8601 UTC timestamp if not provided
+    - Normalizes ticket_text to empty string if None to satisfy NOT NULL constraint
     """
+    from datetime import datetime, timezone
+
+    # Auto-generate timestamp if not provided
+    timestamp = feedback.timestamp
+    if timestamp is None:
+        timestamp = datetime.now(timezone.utc).isoformat()
+
+    # Normalize ticket_text: convert None to empty string to satisfy
+    # SQLite NOT NULL constraint on feedback.ticket_text
+    ticket_text = feedback.ticket_text or ""
+
     try:
         api = get_feedback_api()
 
         result = api.submit_feedback(
-            ticket_text=feedback.ticket_text,
+            ticket_text=ticket_text,
             predicted_category=feedback.predicted_category,
             confidence=feedback.confidence,
             is_correct=feedback.is_correct if feedback.is_correct is not None else True,
             corrected_category=feedback.corrected_category,
             notes=feedback.notes,
             session_id=feedback.session_id,
-            user_id=feedback.user_id
+            user_id=feedback.user_id,
+            timestamp=timestamp
         )
 
         return {
@@ -538,11 +561,20 @@ def feedback_statistics_endpoint():
         )
 
 
-@app.get("/feedback/misclassifications", response_model=Dict)
-def feedback_misclassifications_endpoint(
-    limit: int = 50,
-    session_id: str = None
-):
+@app.post("/feedback", response_model=Dict, include_in_schema=False)
+def feedback_alias_endpoint(feedback: FeedbackSubmission):
+    """
+    Compatible alias for /feedback/submit endpoint.
+
+    Accepts the same fields as /feedback/submit and stores feedback
+    using the same validation and storage logic. Does not duplicate
+    records by calling the internal handler.
+    """
+    return submit_feedback_endpoint(feedback)
+
+
+@app.get("/feedback/stats", response_model=Dict)
+def feedback_statistics_endpoint(limit: int = 50, session_id: str = None):
     """
     Get tickets reported as misclassified.
 
@@ -570,7 +602,152 @@ def feedback_misclassifications_endpoint(
         )
 
 
-# Dashboard data endpoint
+@app.get("/dashboard", response_class=HTMLResponse)
+def dashboard_endpoint():
+    """
+    Return HTML dashboard page.
+
+    Returns a complete HTML page with the error analysis dashboard
+    including confusion matrix, per-category metrics, classification
+    report, top confusion pairs, and uncertain predictions.
+    """
+    try:
+        analyzer = get_error_analyzer()
+        analyzer.load_test_data()
+        analyzer.predict()
+
+        generator = DashboardDataGenerator(analyzer)
+        dashboard_data = generator.generate_dashboard_data()
+
+        # Build HTML dashboard page
+        html = build_dashboard_html(dashboard_data)
+        return HTMLResponse(content=html, status_code=200)
+
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Dashboard generation failed: {str(e)}"
+        )
+
+
+def build_dashboard_html(dashboard_data: Dict) -> str:
+    """
+    Build an HTML page from dashboard data.
+
+    Args:
+        dashboard_data: Dictionary from DashboardDataGenerator.generate_dashboard_data()
+
+    Returns:
+        HTML string for the dashboard page
+    """
+    summary = dashboard_data['summary']
+    confusion_matrix = dashboard_data['confusion_matrix']
+    category_metrics = dashboard_data['category_metrics']
+    top_confusion_pairs = dashboard_data['top_confusion_pairs']
+    uncertain_predictions = dashboard_data['uncertain_predictions']
+
+    # Build confusion matrix HTML table
+    cm_html = '<table class="confusion-matrix"><thead><tr>'
+    labels = confusion_matrix['labels']
+    cm_html += '<th></th>'
+    for label in labels:
+        cm_html += f'<th>{label}</th>'
+    cm_html += '</tr></thead><tbody>'
+
+    matrix = confusion_matrix['matrix']
+    for i, label in enumerate(labels):
+        cm_html += f'<tr><th>{label}</th>'
+        for j, val in enumerate(matrix[i]):
+            cm_html += f'<td>{val}</td>'
+        cm_html += '</tr>'
+    cm_html += '</tbody></table>'
+
+    # Build category metrics HTML
+    metrics_html = '<table class="category-metrics"><thead><tr><th>Category</th><th>Precision</th><th>Recall</th><th>F1-score</th><th>Support</th></tr></thead><tbody>'
+    for cls, metrics in category_metrics.items():
+        metrics_html += f'<tr><td>{cls}</td><td>{metrics["precision"]:.3f}</td><td>{metrics["recall"]:.3f}</td><td>{metrics["f1_score"]:.3f}</td><td>{metrics["support"]}</td></tr>'
+    metrics_html += '</tbody></table>'
+
+    # Build top confusion pairs HTML
+    pairs_html = '<ul class="confusion-pairs">'
+    for pair, count in list(top_confusion_pairs.items())[:10]:
+        pairs_html += f'<li>{pair}: {count}</li>'
+    pairs_html += '</ul>'
+
+    # Build uncertain predictions HTML
+    uncertain_html = '<ul class="uncertain-predictions">'
+    for pred in uncertain_predictions[:10]:
+        uncertain_html += f'<li>{pred["issue_text"][:80]}... — {pred["predicted"]} (confidence: {pred["confidence"]:.2f})</li>'
+    uncertain_html += '</ul>'
+
+    html = f"""
+    <!doctype html>
+    <html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>VJ Assist AI - Error Analysis Dashboard</title>
+        <style>
+            body {{ font-family: system-ui, sans-serif; max-width: 1200px; margin: 0 auto; padding: 20px; background: #fff; color: #333; }}
+            h1 {{ color: #2c3e50; }}
+            .container {{ background: #f8f9fa; padding: 20px; border-radius: 8px; margin: 20px 0; }}
+            table {{ width: 100%; border-collapse: collapse; margin: 20px 0; }}
+            th, td {{ padding: 8px 12px; border: 1px solid #dee2e6; text-align: left; }}
+            th {{ background-color: #e9ecef; }}
+            .metric-card {{ background: white; padding: 15px; border-radius: 8; margin: 10px 0; border: 1px solid #dee2e6; }}
+            .uncertain {{ color: #dc3545; font-style: italic; }}
+            .nav-links {{ margin: 20px 0; }}
+            .nav-links a {{ color: #0066cc; text-decoration: none; margin-right: 20px; }}
+        </style>
+    </head>
+    <body>
+        <h1>VJ Assist AI - Error Analysis Dashboard</h1>
+
+        <div class="nav-links">
+            <a href="/dashboard/data">Dashboard Data (JSON)</a>
+            <a href="/health">Health Check</a>
+        </div>
+
+        <div class="metric-card">
+            <h2>Summary</h2>
+            <p><strong>Accuracy:</strong> {summary['accuracy']:.2%}</p>
+            <p><strong>Total Samples:</strong> {summary['total_samples']}</p>
+            <p><strong>Correct Predictions:</strong> {summary['correct_predictions']}</p>
+            <p><strong>Misclassified:</strong> {summary['misclassified_count']}</p>
+            <p><strong>Error Rate:</strong> {summary['error_rate']:.2%}</p>
+        </div>
+
+        <div class="container">
+            <h2>Confusion Matrix</h2>
+            {cm_html}
+        </div>
+
+        <div class="container">
+            <h2>Category Metrics</h2>
+            {metrics_html}
+        </div>
+
+        <div class="container">
+            <h2>Top Confusion Pairs</h2>
+            {pairs_html}
+        </div>
+
+        <div class="container">
+            <h2>Uncertain Predictions (Low Confidence)</h2>
+            <p class="uncertain">{len(uncertain_predictions)} predictions with confidence below 0.7 threshold</p>
+            {uncertain_html}
+        </div>
+
+        <footer style="margin-top: 40px; padding-top: 20px; border-top: 1px solid #dee2e6; font-size: 0.8em; color: #666;">
+            VJ Assist AI - Error Analysis Dashboard<br>
+            Generated: {summary.get('generated_at', datetime.now().isoformat())}
+        </footer>
+    </body>
+    </html>
+    """
+    return html
+
+
 @app.get("/dashboard/data", response_model=Dict)
 def dashboard_data_endpoint():
     """

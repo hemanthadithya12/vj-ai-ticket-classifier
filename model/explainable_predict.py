@@ -260,25 +260,35 @@ class ExplainablePredictor:
             # Get prediction for reference
             pred, conf, probs = predict_ticket_category(text)
 
-            # Create classifier function for LIME
-            def classifier_fn(texts):
+            # Create LIME-specific classifier function that handles empty strings
+            def lime_classifier(texts: List[str]) -> np.ndarray:
+                """
+                LIME-specific classifier that handles empty/whitespace-only strings.
+
+                LIME perturbs text and may pass empty or whitespace-only strings.
+                For such inputs, return a uniform probability distribution.
+                """
                 results = []
                 for t in texts:
-                    p, c, prob_dict = predict_ticket_category(t)
-                    results.append([prob_dict.get(cls, 0.0) for cls in self.classes])
+                    if not t or not str(t).strip():
+                        results.append([1.0 / len(self.classes)] * len(self.classes))
+                    else:
+                        p, c, prob_dict = predict_ticket_category(t)
+                        results.append([prob_dict.get(cls, 0.0) for cls in self.classes])
                 return np.array(results)
 
             # Get LIME explanation
             exp = self._lime_explainer.explain_instance(
                 text,
-                classifier_fn,
+                lime_classifier,
                 num_features=num_features,
                 labels=[self.classes.index(pred)] if pred in self.classes else [0]
             )
 
             # Format results
-            as_list = exp.as_list(label=self.classes.index(pred) if pred in self.classes else 0)
-            local_pred = exp.predict_proba[label] if hasattr(exp, 'predict_proba') else {}
+            label_idx = self.classes.index(pred) if pred in self.classes else 0
+            as_list = exp.as_list(label=label_idx)
+            local_pred = exp.predict_proba[label_idx] if hasattr(exp, 'predict_proba') else {}
 
             return {
                 "text": text,

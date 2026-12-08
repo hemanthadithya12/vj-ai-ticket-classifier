@@ -1,0 +1,37 @@
+[
+  {
+    "timestamp": "2026-01-01",
+    "algorithm": "NB",
+    "metrics": {
+      "accuracy": 0.9,
+      "macro_f1": 0.8,
+      "macro_precision": 0.7,
+      "macro_recall": 0.6
+    }
+  },
+  {
+    "run_id": "run_valid",
+    "timestamp": "2026-01-02",
+    "algorithm": "NB",
+    "metrics": {
+      "accuracy": 0.85,
+      "macro_f1": 0.75,
+      "macro_precision": 0.7,
+      "macro_recall": 0.65
+    }
+  },
+  {
+    "run_id": "run_20261208_170306",
+    "timestamp": "2026-12-08T17:03:06.276021Z",
+    "algorithm": "NB_NB",
+    "preprocessing_summary": "TF-IDF max_features=1000, ngram_range=(1,2), 30 tickets mapped to 4 broad categories",
+    "threshold": 0.5,
+    "dataset_size": 30,
+    "metrics": {
+      "accuracy": 0.16666666666666666,
+      "macro_f1": 0.1,
+      "macro_precision": 0.08333333333333333,
+      "macro_recall": 0.125
+    }
+  }
+]

@@ -8,6 +8,7 @@ support ticket data. It implements:
 - Multinomial Naive Bayes classifier (lightweight and deterministic)
 - Train/test split with evaluation metrics
 - Model and vectorizer persistence for inference
+- Model evaluation and experiment tracking (Day 4)
 
 Usage:
     python train_model.py [--data-path PATH] [--model-dir DIR]
@@ -20,6 +21,7 @@ Default paths:
 import argparse
 import pickle
 import json
+from datetime import datetime
 from pathlib import Path
 from typing import Tuple, Dict, Any
 
@@ -30,6 +32,10 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.naive_bayes import MultinomialNB
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
+
+# Import evaluation module for Day 4 integration
+from evaluation import evaluate_model, save_metrics, save_confusion_matrix, \
+    append_experiment, generate_full_evaluation_report, ensure_reports_dir
 
 # Category mapping to reduce high-cardinality classes with single samples
 CATEGORY_MAPPING = {
@@ -206,10 +212,17 @@ def evaluate_model(
     cm = confusion_matrix(y_test, y_pred)
 
     # Calculate per-class metrics
+    # Extract macro avg from sklearn classification report
+    macro_avg = report.get('macro avg', {})
     results = {
         'accuracy': accuracy,
         'classification_report': report,
         'confusion_matrix': cm.tolist(),
+        'macro_avg': {
+            'precision': float(macro_avg.get('precision', 0)),
+            'recall': float(macro_avg.get('recall', 0)),
+            'f1_score': float(macro_avg.get('f1-score', 0))
+        },
         'predictions_correct': int((y_pred == y_test).sum()),
         'total_predictions': len(y_test)
     }
@@ -329,6 +342,41 @@ def train_pipeline(
     # Save artifacts
     print(f"\n[6/6] Saving model artifacts to: {model_dir}")
     save_artifacts(model, vectorizer, model.classes_, model_dir)
+
+    # Generate and save evaluation reports (Day 4)
+    print("\n[7/7] Generating evaluation reports...")
+    reports_dir = ensure_reports_dir()
+
+    # Save metrics_latest.json
+    metrics_path = save_metrics(results, "reports/metrics_latest.json")
+    print(f"Saved metrics to: {metrics_path}")
+
+    # Save confusion_matrix.json
+    cm_path = save_confusion_matrix(
+        results['confusion_matrix'],
+        category_names,
+        "reports/confusion_matrix.json"
+    )
+    print(f"Saved confusion matrix to: {cm_path}")
+
+    # Append experiment record to experiments.json
+    experiment_record = {
+        'run_id': f"run_{datetime.now().strftime('%Y%m%d_%H%M%S')}",
+        'timestamp': datetime.utcnow().isoformat() + 'Z',
+        'algorithm': f"{classifier_type.upper()}_NB" if classifier_type == 'nb' else "LOGISTIC_REGRESSION",
+        'preprocessing_summary': f"TF-IDF max_features=1000, ngram_range=(1,2), {len(df)} tickets mapped to {len(category_names)} broad categories",
+        'threshold': 0.5,  # Default threshold for reference
+        'dataset_size': len(df),
+        'metrics': {
+            'accuracy': results['accuracy'],
+            'macro_f1': results['macro_avg']['f1_score'],
+            'macro_precision': results['macro_avg']['precision'],
+            'macro_recall': results['macro_avg']['recall']
+        }
+    }
+
+    experiments_path = append_experiment("reports/experiments.json", experiment_record)
+    print(f"Appended experiment record to: {experiments_path}")
 
     print("\n" + "=" * 60)
     print("Training complete!")

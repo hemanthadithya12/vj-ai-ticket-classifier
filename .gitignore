@@ -29,13 +29,19 @@ env/
 .DS_Store
 Thumbs.db
 
-# Model artifacts (optional - uncomment to exclude)
-# artifacts/trained_model.pkl
-# artifacts/vectorizer.pkl
-# artifacts/feedback.db
+# Model artifacts (always excluded)
+artifacts/trained_model.pkl
+artifacts/vectorizer.pkl
+artifacts/feedback.db
 
-# Data (optional - uncomment to exclude)
-# data/*.csv
+# Data (always excluded)
+data/*.csv
+
+# Generated ZIP files
+*.zip
+
+# Logs
+*.log
 
 # Logs
 *.log
