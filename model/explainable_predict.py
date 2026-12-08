@@ -26,6 +26,14 @@ except ImportError:
     print("Warning: shap or lime not installed. Install with: pip install shap lime")
 
 
+# Import preprocessing to match training
+try:
+    from preprocess import clean_text
+except ImportError:
+    import sys
+    sys.path.append(str(Path(__file__).parent.parent))
+    from preprocess import clean_text
+
 # Global model cache
 _model: Optional[BaseEstimator] = None
 _vectorizer: Optional[TfidfVectorizer] = None
