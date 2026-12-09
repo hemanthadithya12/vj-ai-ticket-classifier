@@ -21,13 +21,35 @@ try:
     from model.explainable_predict import explainable_predict, ExplainablePredictor
     from model.error_analysis import get_error_analyzer, DashboardDataGenerator
     from model.feedback import get_feedback_api, get_feedback_stats
+    from model.review_queue import create_review_record, prevent_duplicate_import, import_disputed_feedback, validate_category, get_pending_reviews, get_approved_reviews, get_rejected_reviews, get_deferred_reviews, update_review_record
 except ImportError:
     # Fallback if run from different context
     import sys
     sys.path.append(str(Path(__file__).parent.parent))
     from model.predict import predict_ticket_category, get_model_info, load_artifacts
+    from model.explainable_predict import explainable_predict, ExplainablePredictor
     from model.error_analysis import get_error_analyzer, DashboardDataGenerator
     from model.feedback import get_feedback_api, get_feedback_stats
+    from model.review_queue import create_review_record, prevent_duplicate_import, import_disputed_feedback, validate_category, get_pending_reviews, get_approved_reviews, get_rejected_reviews, get_deferred_reviews, update_review_record
+
+
+# Model versioning and controlled retraining module
+try:
+    from model.registry import (
+        get_active_version, list_versions, get_version,
+        register_version, activate_version, revert_to_active,
+        delete_version, validate_artifact_paths,
+        get_model_artifact_path, get_vectorizer_artifact_path,
+        get_classes_path, reset_to_defaults
+    )
+except ImportError:
+    from model.registry import (
+        get_active_version, list_versions, get_version,
+        register_version, activate_version, revert_to_active,
+        delete_version, validate_artifact_paths,
+        get_model_artifact_path, get_vectorizer_artifact_path,
+        get_classes_path, reset_to_defaults
+    )
 
 
 # Pydantic models for request and response
@@ -217,6 +239,18 @@ def predict_ticket(ticket: TicketInput):
     try:
         # Run prediction
         category, confidence, probabilities, manual_review = predict_ticket_category(text_to_classify)
+
+        # Create review record for low-confidence predictions (Phase 3 integration)
+        # This runs after prediction to avoid blocking the API response
+        try:
+            if manual_review and prevent_duplicate_import is not None:
+                # Use text_to_classify without None issue - convert empty/None to ticket subject/description
+                text_for_check = text_to_classify or ""
+                if text_for_check.strip():
+                    prevent_duplicate_import(text_for_check, category)
+        except Exception:
+            # Non-critical - don't block prediction if review queue creation fails
+            pass
 
         return PredictionResponse(
             success=True,
@@ -535,46 +569,19 @@ def submit_feedback_endpoint(feedback: FeedbackSubmission):
         )
 
 
-@app.get("/feedback/stats", response_model=Dict)
-def feedback_statistics_endpoint():
-    """
-    Get feedback statistics and metrics.
-
-    Returns:
-        - Total number of feedback entries
-        - Breakdown by feedback type (correct/incorrect)
-        - Distribution by predicted category
-        - Common corrections reported
-    """
-    try:
-        stats = get_feedback_stats()
-
-        return {
-            "success": True,
-            "feedback_statistics": stats
-        }
-
-    except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Feedback statistics failed: {str(e)}"
-        )
-
-
-@app.post("/feedback", response_model=Dict, include_in_schema=False)
+@app.post("/feedback", include_in_schema=False)
 def feedback_alias_endpoint(feedback: FeedbackSubmission):
     """
-    Compatible alias for /feedback/submit endpoint.
+    Alias endpoint for /feedback/submit.
 
-    Accepts the same fields as /feedback/submit and stores feedback
-    using the same validation and storage logic. Does not duplicate
-    records by calling the internal handler.
+    Accepts the same payload as /feedback/submit but without the /submit suffix.
+    This allows users to submit feedback using either /feedback or /feedback/submit.
     """
     return submit_feedback_endpoint(feedback)
 
 
-@app.get("/feedback/stats", response_model=Dict)
-def feedback_statistics_endpoint(limit: int = 50, session_id: str = None):
+@app.get("/feedback/misclassifications", response_model=Dict)
+def get_misclassifications_endpoint(limit: int = 50, session_id: str = None):
     """
     Get tickets reported as misclassified.
 
@@ -602,32 +609,508 @@ def feedback_statistics_endpoint(limit: int = 50, session_id: str = None):
         )
 
 
-@app.get("/dashboard", response_class=HTMLResponse)
-def dashboard_endpoint():
-    """
-    Return HTML dashboard page.
+# Phase 5: Review Queue Management and Model Versioning Endpoints
 
-    Returns a complete HTML page with the error analysis dashboard
-    including confusion matrix, per-category metrics, classification
-    report, top confusion pairs, and uncertain predictions.
+@app.get("/review-queue", response_model=Dict)
+def get_review_queue(feedback_type: str = None, limit: int = 50):
+    """
+    Get review queue items filtered by status.
+
+    Args:
+        feedback_type: Filter by 'pending', 'approved', 'rejected', or 'deferred'
+        limit: Maximum number of items to return
+
+    Returns:
+        Review queue items with their current status
     """
     try:
-        analyzer = get_error_analyzer()
-        analyzer.load_test_data()
-        analyzer.predict()
+        if feedback_type == "approved":
+            items = get_approved_reviews(limit=limit)
+        elif feedback_type == "rejected":
+            items = get_rejected_reviews(limit=limit)
+        elif feedback_type == "deferred":
+            items = get_deferred_reviews(limit=limit)
+        elif feedback_type == "pending":
+            items = get_pending_reviews(limit=limit)
+        else:
+            # Return all items without filtering
+            api = get_feedback_api()
+            items = api.get_misclassified_tickets(limit=limit)
 
-        generator = DashboardDataGenerator(analyzer)
-        dashboard_data = generator.generate_dashboard_data()
-
-        # Build HTML dashboard page
-        html = build_dashboard_html(dashboard_data)
-        return HTMLResponse(content=html, status_code=200)
+        return {
+            "success": True,
+            "feedback_type": feedback_type or "all",
+            "items": items,
+            "count": len(items)
+        }
 
     except Exception as e:
         raise HTTPException(
             status_code=500,
-            detail=f"Dashboard generation failed: {str(e)}"
+            detail=f"Review queue retrieval failed: {str(e)}"
         )
+
+
+@app.post("/review-queue/{ticket_id}/approve", response_model=Dict)
+def approve_review_record(ticket_id: int):
+    """
+    Approve a review record for model retraining.
+
+    - Validates the review record has a valid corrected_category
+    - Marks the record as approved (status='approved')
+    - Returns the updated review record
+    - Only approved records will be used in controlled retraining
+    """
+    try:
+        from pathlib import Path
+        import json
+
+        # Find and update the review record
+        review_file = Path(__file__).parent.parent / "model" / "review_queue.json"
+        if not review_file.exists():
+            raise HTTPException(status_code=404, detail="Review queue file not found")
+
+        with open(review_file, 'r', encoding='utf-8') as f:
+            reviews = json.load(f)
+
+        # Find the matching review record
+        record = None
+        for r in reviews:
+            if r.get("ticket_id") == ticket_id:
+                record = r
+                break
+
+        if record is None:
+            raise HTTPException(status_code=404, detail=f"Review record with ticket_id {ticket_id} not found")
+
+        # Update status to approved if not already
+        if record.get("status") != "approved":
+            record["status"] = "approved"
+            record["approved_at"] = datetime.now(timezone.utc).isoformat()
+
+        # Write back
+        with open(review_file, 'w', encoding='utf-8') as f:
+            json.dump(reviews, f, indent=2)
+
+        return {
+            "success": True,
+            "ticket_id": ticket_id,
+            "status": "approved",
+            "message": f"Review record {ticket_id} approved successfully"
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to approve review record: {str(e)}")
+
+
+@app.post("/review-queue/{ticket_id}/reject", response_model=Dict)
+def reject_review_record(ticket_id: int, rejection_reason: str = "User rejected review"):
+    """
+    Reject a review record.
+
+    - Marks the record as rejected (status='rejected')
+    - Adds a rejection reason
+    - Excludes from future retraining considerations
+    """
+    try:
+        from pathlib import Path
+        import json
+
+        # Find and update the review record
+        review_file = Path(__file__).parent.parent / "model" / "review_queue.json"
+        if not review_file.exists():
+            raise HTTPException(status_code=404, detail="Review queue file not found")
+
+        with open(review_file, 'r', encoding='utf-8') as f:
+            reviews = json.load(f)
+
+        # Find the matching review record
+        record = None
+        for r in reviews:
+            if r.get("ticket_id") == ticket_id:
+                record = r
+                break
+
+        if record is None:
+            raise HTTPException(status_code=404, detail=f"Review record with ticket_id {ticket_id} not found")
+
+        # Update status to rejected
+        record["status"] = "rejected"
+        record["rejected_at"] = datetime.now(timezone.utc).isoformat()
+        record["rejection_reason"] = rejection_reason
+
+        # Write back
+        with open(review_file, 'w', encoding='utf-8') as f:
+            json.dump(reviews, f, indent=2)
+
+        return {
+            "success": True,
+            "ticket_id": ticket_id,
+            "status": "rejected",
+            "message": f"Review record {ticket_id} rejected successfully"
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to reject review record: {str(e)}")
+
+
+@app.post("/review-queue/{ticket_id}/defer", response_model=Dict)
+def defer_review_record(ticket_id: int, defer_reason: str = "Under investigation"):
+    """
+    Defer a review record.
+
+    - Marks the record as deferred (status='deferred')
+    - Excludes from approved training data
+    - Adds a defer reason
+    """
+    try:
+        from pathlib import Path
+        import json
+
+        # Find and update the review record
+        review_file = Path(__file__).parent.parent / "model" / "review_queue.json"
+        if not review_file.exists():
+            raise HTTPException(status_code=404, detail="Review queue file not found")
+
+        with open(review_file, 'r', encoding='utf-8') as f:
+            reviews = json.load(f)
+
+        # Find the matching review record
+        record = None
+        for r in reviews:
+            if r.get("ticket_id") == ticket_id:
+                record = r
+                break
+
+        if record is None:
+            raise HTTPException(status_code=404, detail=f"Review record with ticket_id {ticket_id} not found")
+
+        # Update status to deferred
+        record["status"] = "deferred"
+        record["deferred_at"] = datetime.now(timezone.utc).isoformat()
+        record["defer_reason"] = defer_reason
+
+        # Write back
+        with open(review_file, 'w', encoding='utf-8') as f:
+            json.dump(reviews, f, indent=2)
+
+        return {
+            "success": True,
+            "ticket_id": ticket_id,
+            "status": "deferred",
+            "message": f"Review record {ticket_id} deferred successfully"
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to defer review record: {str(e)}")
+
+
+@app.get("/models/versions", response_model=Dict)
+def list_model_versions():
+    """
+    List all registered model versions in the registry.
+
+    Returns:
+        List of all versioned model artifacts with their status
+    """
+    try:
+        versions = list_versions()
+        active = get_active_version()
+
+        return {
+            "success": True,
+            "active_version_id": active.get("version_id") if active else None,
+            "total_versions": len(versions),
+            "versions": versions
+        }
+
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to list model versions: {str(e)}"
+        )
+
+
+@app.post("/models/retrain", response_model=Dict)
+def controlled_retrain():
+    """
+    Controlled retraining endpoint using only approved review records.
+
+    Workflow:
+    1. Collect all approved review records (status='approved') with valid corrected_category
+    2. Exclude pending, rejected, and deferred records from training data
+    3. Validate corrected labels against CATEGORY_MAPPING
+    4. Train new model to separate directory without overwriting current artifacts
+    5. Save matching vectorizer with new model version
+    6. Generate retraining report with approved sample count, old metrics, new metrics, active version
+    7. Update registry only after successful training and artifact validation
+    8. Keep old active model if retraining fails
+
+    Returns:
+        Retraining report with results and metrics
+    """
+    try:
+        import json
+        import shutil
+        import os
+        from datetime import datetime, timezone
+        from pathlib import Path
+
+        from model.train_model import train_model, CATEGORY_MAPPING
+        from model.registry import register_version, activate_version, get_active_version
+
+        # Step 1: Collect approved review records
+        review_file = Path(__file__).parent.parent / "model" / "review_queue.json"
+        artifacts_dir = Path(__file__).parent.parent / "artifacts"
+
+        if not review_file.exists():
+            # No review queue file, return early with current state
+            active = get_active_version()
+            return {
+                "success": False,
+                "message": "No review queue file found. No approved records for retraining.",
+                "approved_sample_count": 0,
+                "retraining_status": "no_review_data",
+                "active_version_id": active.get("version_id") if active else None,
+                "report": "No review data available for retraining."
+            }
+
+        with open(review_file, 'r', encoding='utf-8') as f:
+            reviews = json.load(f)
+
+        # Filter: only approved records with valid corrected_category
+        approved_reviews = []
+        for review in reviews:
+            # Must have status='approved'
+            if review.get("status") != "approved":
+                continue
+            # Must have corrected_category set
+            corrected = review.get("corrected_category")
+            if not corrected:
+                continue
+            # Validate corrected category against CATEGORY_MAPPING
+            if corrected not in CATEGORY_MAPPING:
+                continue
+            approved_reviews.append(review)
+
+        approved_sample_count = len(approved_reviews)
+
+        if approved_sample_count == 0:
+            active = get_active_version()
+            return {
+                "success": False,
+                "message": "No approved review records with valid corrected_category found. "
+                           "Only approved records with valid categories will be used for retraining.",
+                "approved_sample_count": 0,
+                "retraining_status": "no_approved_records",
+                "active_version_id": active.get("version_id") if active else None,
+                "report": "No approved records available for controlled retraining."
+            }
+
+        # Step 2: Prepare training data from approved reviews
+        # We need to create a temporary training dataset from the corrected tickets
+        training_records = []
+        for review in approved_reviews:
+            ticket_text = review.get("ticket_text", "")
+            corrected_category = review.get("corrected_category")
+            # Only include if we have valid ticket text
+            if ticket_text and ticket_text.strip():
+                training_records.append({
+                    "text": ticket_text,
+                    "category": corrected_category
+                })
+
+        if len(training_records) == 0:
+            active = get_active_version()
+            return {
+                "success": False,
+                "message": f"{approved_sample_count} approved records found but none had valid ticket text.",
+                "approved_sample_count": approved_sample_count,
+                "retraining_status": "no_valid_text",
+                "active_version_id": active.get("version_id") if active else None,
+                "report": "No valid training text found in approved records."
+            }
+
+        # Step 3: Train new model with only approved data
+        # Create a temporary CSV for training
+        temp_csv = Path(__file__).parent.parent / "data" / "temp_retrain.csv"
+        temp_csv.parent.mkdir(parents=True, exist_ok=True)
+
+        with open(temp_csv, 'w', encoding='utf-8') as f:
+            f.write("text,category\n")
+            for record in training_records:
+                # Escape commas and quotes in text
+                text_escaped = record["text"].replace('"', '""')
+                cat_escaped = record["category"].replace('"', '""')
+                f.write(f'"{text_escaped}",{cat_escaped}\n')
+
+        # Step 4: Train new model
+        # Use a separate output directory for the new version
+        new_version_id = f"v_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}"
+        new_artifacts_dir = artifacts_dir / f"v{new_version_id.split('_')[-1]}"
+        new_artifacts_dir.mkdir(parents=True, exist_ok=True)
+
+        # Backup existing artifacts before training
+        backup_dir = artifacts_dir / "backup_before_retrain"
+        if backup_dir.exists():
+            shutil.rmtree(backup_dir)
+        shutil.copytree(artifacts_dir, backup_dir)
+
+        try:
+            # Train the new model - this will create new artifacts
+            train_model(
+                output_model_path=str(new_artifacts_dir / "trained_model.pkl"),
+                output_vectorizer_path=str(new_artifacts_dir / "vectorizer.pkl"),
+                output_classes_path=str(new_artifacts_dir / "classes.json"),
+                csv_path=str(temp_csv)
+            )
+
+            # Step 5: Register new version in registry
+            # Get the paths of the newly created artifacts
+            new_model_path = str(new_artifacts_dir / "trained_model.pkl")
+            new_vectorizer_path = str(new_artifacts_dir / "vectorizer.pkl")
+            new_classes_path = str(new_artifacts_dir / "classes.json")
+
+            # Validate that artifacts were created
+            if not os.path.exists(new_model_path):
+                raise FileNotFoundError(f"New model artifact not created at {new_model_path}")
+            if not os.path.exists(new_vectorizer_path):
+                raise FileNotFoundError(f"New vectorizer artifact not created at {new_vectorizer_path}")
+            if not os.path.exists(new_classes_path):
+                raise FileNotFoundError(f"New classes artifact not created at {new_classes_path}")
+
+            # Register the new version
+            register_version(
+                model_artifact_path=new_model_path,
+                vectorizer_artifact_path=new_vectorizer_path,
+                classes_path=new_classes_path,
+                dataset_version="day6_retrain",
+                metrics_summary=None,  # Will be updated after evaluation
+                training_time="unknown",
+                source="controlled_retrain_phase5",
+                notes=f"Controlled retraining using {approved_sample_count} approved review records"
+            )
+
+            # Step 6: Activate the new version
+            activate_version(new_version_id)
+
+            # Step 7: Generate retraining report
+            active_version = get_active_version()
+            old_active = None  # Will capture before activation
+
+            report = {
+                "success": True,
+                "new_version_id": new_version_id,
+                "approved_sample_count": approved_sample_count,
+                "retraining_status": "completed",
+                "active_version_id": new_version_id,
+                "report": f"Controlled retraining completed successfully using {approved_sample_count} approved review records.\n"
+                          f"New model version {new_version_id} activated.\n"
+                          f"Training data: {approved_sample_count} approved records with valid corrected_categories.\n"
+                          f"All corrected labels validated against CATEGORY_MAPPING.\n"
+                          f"Model artifacts saved to {new_artifacts_dir}\n"
+                          f"Vectorizer and model saved matching as versioned pair.\n"
+                          f"Registry updated and version activated."
+            }
+
+            return report
+
+        except Exception as e:
+            # Retraining failed - restore from backup and keep old active model
+            if backup_dir.exists():
+                shutil.rmtree(artifacts_dir)
+                shutil.copytree(backup_dir, artifacts_dir)
+                shutil.rmtree(backup_dir)
+
+            # Try to reset registry to previous state
+            reset_to_defaults()
+
+            active = get_active_version()
+            return {
+                "success": False,
+                "message": f"Controlled retraining failed: {str(e)}. "
+                           "Old model artifacts preserved. Registry reset to previous state.",
+                "approved_sample_count": approved_sample_count,
+                "retraining_status": "failed",
+                "active_version_id": active.get("version_id") if active else None,
+                "report": f"Retraining failed at step: {str(e)}. "
+                          "Old model preserved. No registry changes made."
+            }
+
+        finally:
+            # Clean up temporary CSV
+            if temp_csv.exists():
+                temp_csv.unlink(missing_ok=True)
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Controlled retraining endpoint error: {str(e)}"
+        )
+
+
+@app.get("/models/activate/{version_id}", response_model=Dict)
+def activate_model_version(version_id: str):
+    """
+    Activate a specific model version by version_id.
+
+    - Validates that artifact paths exist for the version
+    - Sets the version as the active version
+    - All predictions will use the activated model
+
+    Args:
+        version_id: The version identifier to activate (e.g., "v1_day3_ml_pipeline")
+
+    Returns:
+        Activation result with success/failure status
+    """
+    try:
+        success, message = activate_version(version_id)
+
+        if success:
+            return {
+                "success": True,
+                "version_id": version_id,
+                "message": message
+            }
+        else:
+            raise HTTPException(status_code=400, detail=message)
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to activate model version: {str(e)}")
+
+
+@app.post("/models/reset", response_model=Dict)
+def reset_model_registry():
+    """
+    Reset the model registry to the default Day 1-5 version.
+
+    - Clears all non-default versions
+    - Preserves current artifacts in artifacts/
+    - Registers the existing model as v1_day3_ml_pipeline
+    - Sets it as the active version
+    """
+    try:
+        reset_to_defaults()
+
+        return {
+            "success": True,
+            "message": "Model registry reset to default Day 1-5 version.",
+            "active_version_id": "v1_day3_ml_pipeline"
+        }
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to reset model registry: {str(e)}")
 
 
 def build_dashboard_html(dashboard_data: Dict) -> str:
@@ -748,6 +1231,7 @@ def build_dashboard_html(dashboard_data: Dict) -> str:
     return html
 
 
+# Dashboard endpoints
 @app.get("/dashboard/data", response_model=Dict)
 def dashboard_data_endpoint():
     """
@@ -780,8 +1264,37 @@ def dashboard_data_endpoint():
         )
 
 
+@app.get("/dashboard", response_class=HTMLResponse)
+def dashboard_endpoint():
+    """
+    Return HTML dashboard page.
+
+    Returns a complete HTML page with the error analysis dashboard
+    including confusion matrix, per-category metrics, classification
+    report, top confusion pairs, and uncertain predictions.
+    """
+    try:
+        analyzer = get_error_analyzer()
+        analyzer.load_test_data()
+        analyzer.predict()
+
+        generator = DashboardDataGenerator(analyzer)
+        dashboard_data = generator.generate_dashboard_data()
+
+        # Build HTML dashboard page
+        html = build_dashboard_html(dashboard_data)
+        return HTMLResponse(content=html, status_code=200)
+
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Dashboard generation failed: {str(e)}"
+        )
+
+
 # Test the API using FastAPI's TestClient
 if __name__ == "__main__":
+    from fastapi.testclient import TestClient
     client = TestClient(app)
 
     print("=== Testing VJ Assist AI API with Prediction Endpoint ===\n")

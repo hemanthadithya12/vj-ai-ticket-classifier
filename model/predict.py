@@ -14,6 +14,7 @@ Usage:
 
 import pickle
 import json
+import os
 from pathlib import Path
 from typing import Tuple, List, Dict, Optional, Union
 
@@ -35,11 +36,22 @@ _model: Optional[BaseEstimator] = None
 _vectorizer: Optional[TfidfVectorizer] = None
 _classes: Optional[List[str]] = None
 
+# Confidence threshold for manual review (Day 6: 0.65)
+# Predictions with confidence below this threshold will mark manual_review=True
+CONFIDENCE_THRESHOLD: float = 0.65
+
 # Default artifact paths
 ARTIFACTS_DIR = Path(__file__).parent.parent / 'artifacts'
 MODEL_PATH = ARTIFACTS_DIR / 'trained_model.pkl'
 VECTORIZER_PATH = ARTIFACTS_DIR / 'vectorizer.pkl'
 CLASSES_PATH = ARTIFACTS_DIR / 'classes.json'
+
+# Review queue integration
+try:
+    from model.review_queue import create_review_record, prevent_duplicate_import
+except ImportError:
+    create_review_record = None
+    prevent_duplicate_import = None
 
 
 def load_artifacts(artifacts_dir: Optional[Union[str, Path]] = None) -> None:
@@ -96,7 +108,7 @@ def load_artifacts(artifacts_dir: Optional[Union[str, Path]] = None) -> None:
     print(f"Loaded model with {len(_classes)} classes: {_classes}")
 
 
-def predict_ticket_category(text: str) -> Tuple[str, float, Dict[str, float]]:
+def predict_ticket_category(text: str) -> Tuple[str, float, Dict[str, float], bool]:
     """
     Predict the category of a support ticket.
 
@@ -104,7 +116,7 @@ def predict_ticket_category(text: str) -> Tuple[str, float, Dict[str, float]]:
         text: The ticket text (subject + description or just the issue)
 
     Returns:
-        Tuple of (predicted_category, confidence_score, all_class_probabilities)
+        Tuple of (predicted_category, confidence_score, all_class_probabilities, manual_review_flag)
 
     Raises:
         FileNotFoundError: If model artifacts are not found
@@ -113,13 +125,11 @@ def predict_ticket_category(text: str) -> Tuple[str, float, Dict[str, float]]:
     if not text or not str(text).strip():
         raise ValueError("Input text cannot be empty")
 
-    # Load artifacts if not already loaded
     load_artifacts()
 
     if _model is None or _vectorizer is None:
         raise RuntimeError("Model not properly loaded")
 
-    # Preprocess text - match training preprocessing (clean_text)
     text = clean_text(str(text))
 
     # Transform text to features
@@ -143,7 +153,25 @@ def predict_ticket_category(text: str) -> Tuple[str, float, Dict[str, float]]:
     # Get confidence score for the predicted class
     confidence = float(probabilities.max())
 
-    return predicted_category, confidence, prob_dict
+    # Determine if manual review is needed based on confidence threshold
+    manual_review = confidence < CONFIDENCE_THRESHOLD
+
+    # Create review record for low-confidence predictions (Phase 3 integration)
+    if manual_review and create_review_record is not None:
+        # Avoid duplicates - only create if not already in queue
+        # Use text variable directly (text parameter is the function argument)
+        ticket_text = text  # alias for clarity - the function parameter is named 'text'
+        if not prevent_duplicate_import(ticket_text, predicted_category):
+            create_review_record(
+                ticket_id=None,
+                text=ticket_text,
+                predicted_category=predicted_category,
+                confidence=confidence,
+                source="prediction",
+                status="pending"
+            )
+
+    return predicted_category, confidence, prob_dict, manual_review
 
 
 def predict_batch(texts: List[str]) -> List[Dict]:
@@ -168,24 +196,27 @@ def predict_batch(texts: List[str]) -> List[Dict]:
                 'text': text,
                 'error': 'Empty text',
                 'prediction': None,
-                'confidence': 0.0
+                'confidence': 0.0,
+                'manual_review': True
             })
             continue
 
         try:
-            category, confidence, probs = predict_ticket_category(text)
+            category, confidence, probs, manual_review = predict_ticket_category(text)
             results.append({
                 'text': text,
                 'prediction': category,
                 'confidence': confidence,
-                'probabilities': probs
+                'probabilities': probs,
+                'manual_review': manual_review
             })
         except Exception as e:
             results.append({
                 'text': text,
                 'error': str(e),
                 'prediction': None,
-                'confidence': 0.0
+                'confidence': 0.0,
+                'manual_review': True
             })
 
     return results

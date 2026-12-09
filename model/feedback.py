@@ -129,7 +129,7 @@ class FeedbackLogger:
 # Convenience functions
 feedback_api = None
 
-def get_feedback_api() -> FeedbackCollectionAPI:
+def get_feedback_api():
     """Get or create the global feedback API instance."""
     global feedback_api
     if feedback_api is None:

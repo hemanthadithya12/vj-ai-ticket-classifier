@@ -1,0 +1,24 @@
+{
+  "registry_version": "1.0",
+  "active_version_id": "v1_day3_ml_pipeline",
+  "versions": {
+    "v1_day3_ml_pipeline": {
+      "version_id": "v1_day3_ml_pipeline",
+      "created_at": "2026-12-09T00:00:00Z",
+      "training_time": "unknown",
+      "dataset_version": "unknown",
+      "metrics_summary": {
+        "macro_f1": "unknown",
+        "accuracy": "unknown",
+        "per_category": {}
+      },
+      "model_artifact_path": "artifacts/trained_model.pkl",
+      "vectorizer_artifact_path": "artifacts/vectorizer.pkl",
+      "classes_path": "artifacts/classes.json",
+      "active": true,
+      "source": "day3_ml_pipeline_day6_phase3",
+      "notes": "Initial registration - Day 3 ML Pipeline model from VJ Assist AI project, preserved from Phase 3"
+    }
+  },
+  "total_versions": 1
+}
